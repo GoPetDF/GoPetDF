@@ -1,112 +1,66 @@
+import urllib.parse
 import streamlit as st
+from streamlit_geolocation import streamlit_geolocation
 
 REGIAO_FIXA = "Taguatinga Sul"
 
 st.set_page_config(
-    page_title="GoPetDF — Motorista (Taguatinga Sul)",
+    page_title="GoPetDF Motorista • Taguatinga Sul",
     page_icon="🐾",
     layout="centered",
 )
 
-if "pedidos" not in st.session_state:
-    st.session_state.pedidos = [
-        {
-            "id": 101,
-            "tutor": "Marina Costa",
-            "pet": "Thor",
-            "porte": "Pequeno (até 10 kg)",
-            "regiao": REGIAO_FIXA,
-            "origem": "QSD 12, Taguatinga Sul",
-            "destino": "Clínica Veterinária na CSB 4, Taguatinga Sul",
-            "km": 4.5,
-            "acompanha": True,
-            "valor": 29.0,
-            "status": "Disponível",
-            "motorista": "",
-        },
-        {
-            "id": 102,
-            "tutor": "Rafael Almeida",
-            "pet": "Amora",
-            "porte": "Médio (10 a 25 kg)",
-            "regiao": REGIAO_FIXA,
-            "origem": "QS 3, Taguatinga Sul",
-            "destino": "Pet Shop na Pistão Sul, Taguatinga Sul",
-            "km": 6.0,
-            "acompanha": False,
-            "valor": 34.0,
-            "status": "Disponível",
-            "motorista": "",
-        },
-    ]
 
-st.title("GoPetDF — Motorista parceiro")
-st.caption(f"Painel exclusivo do motorista • Região: {REGIAO_FIXA}")
+def link_maps(endereco: str) -> str:
+    destino = urllib.parse.quote(f"{endereco}, {REGIAO_FIXA}, Brasília - DF")
+    return f"https://www.google.com/maps/dir/?api=1&destination={destino}&travelmode=driving&dir_action=navigate"
 
-nome_motorista = st.text_input("Nome do motorista", placeholder="Ex.: Carlos Henrique")
-filtro_status = st.selectbox(
-    "Filtrar corridas",
-    ["Disponíveis", "Minhas corridas", "Concluídas", "Todas"],
-)
 
-pedidos_regiao = [
-    p for p in st.session_state.pedidos if p.get("regiao") == REGIAO_FIXA
+def link_waze(endereco: str) -> str:
+    destino = urllib.parse.quote(f"{endereco}, {REGIAO_FIXA}, Brasília - DF")
+    return f"https://waze.com/ul?q={destino}&navigate=yes"
+
+
+st.title("GoPetDF — Motorista")
+st.caption(f"Somente leitura de corridas e navegação • {REGIAO_FIXA}")
+
+# 1) Captura e envia localização atual do motorista para o Supabase
+st.subheader("Minha localização")
+loc = streamlit_geolocation()
+if loc and loc.get("latitude") and loc.get("longitude"):
+    lat = loc["latitude"]
+    lon = loc["longitude"]
+    st.success(f"GPS ativo: {lat:.6f}, {lon:.6f}")
+    # Aqui você faz o upsert/update na tabela `motoristas` do Supabase com lat, lon e now()
+else:
+    st.info("Toque no alvo de localização para enviar o GPS ao painel do Admin.")
+
+# 2) Corridas criadas pelo Admin (substitua esta lista por supabase.table("corridas").select(...).execute().data)
+corridas = [
+    {
+        "id": 1,
+        "pet": "Thor",
+        "porte": "Pequeno",
+        "residencia": "QSD 12, Casa 8",
+        "pet_shop": "Pet Shop Patas de Ouro - CSB 4",
+        "status": "Em andamento",
+    }
 ]
 
-if filtro_status == "Disponíveis":
-    lista = [p for p in pedidos_regiao if p["status"] == "Disponível"]
-elif filtro_status == "Minhas corridas":
-    lista = [
-        p
-        for p in pedidos_regiao
-        if p["status"] in ("Aceita", "Em andamento")
-        and (not nome_motorista or p["motorista"] == nome_motorista)
-    ]
-elif filtro_status == "Concluídas":
-    lista = [p for p in pedidos_regiao if p["status"] == "Concluída"]
-else:
-    lista = pedidos_regiao
-
-st.subheader(f"Corridas em {REGIAO_FIXA} ({len(lista)})")
-
-if not lista:
-    st.info("Nenhuma corrida encontrada para este filtro em Taguatinga Sul.")
-
-for pedido in lista:
+st.subheader("Corridas atribuídas")
+for c in corridas:
     with st.container(border=True):
-        st.markdown(
-            f"**Pedido #{pedido['id']}** — Pet: **{pedido['pet']}** ({pedido['porte']}) • **R$ {pedido['valor']:.2f}**"
-        )
-        st.write(f"**Tutor:** {pedido['tutor']} | **Distância:** {pedido['km']} km")
-        st.write(f"**Partida:** {pedido['origem']}")
-        st.write(f"**Destino:** {pedido['destino']}")
-        st.write(
-            f"**Tutor acompanha:** {'Sim' if pedido['acompanha'] else 'Não'} | **Status:** `{pedido['status']}`"
-        )
+        st.markdown(f"**Corrida #{c['id']}** — Pet: **{c['pet']}** ({c['porte']}) • `{c['status']}`")
+        st.write(f"**Residência:** {c['residencia']}")
+        st.write(f"**Pet shop selecionado:** {c['pet_shop']}")
 
         col1, col2 = st.columns(2)
+        with col1:
+            st.markdown("**Ir para a residência**")
+            st.link_button("Abrir no Maps", link_maps(c["residencia"]), use_container_width=True)
+            st.link_button("Abrir no Waze", link_waze(c["residencia"]), use_container_width=True)
 
-        if pedido["status"] == "Disponível":
-            if col1.button("Aceitar corrida", key=f"aceitar_{pedido['id']}"):
-                if not nome_motorista.strip():
-                    st.warning("Informe o seu nome de motorista antes de aceitar.")
-                else:
-                    pedido["status"] = "Aceita"
-                    pedido["motorista"] = nome_motorista.strip()
-                    st.rerun()
-
-        elif pedido["status"] == "Aceita":
-            if col1.button("Iniciar viagem", key=f"iniciar_{pedido['id']}"):
-                pedido["status"] = "Em andamento"
-                st.rerun()
-
-        elif pedido["status"] == "Em andamento":
-            if col1.button("Concluir corrida", key=f"concluir_{pedido['id']}"):
-                pedido["status"] = "Concluída"
-                st.rerun()
-
-        if pedido["status"] in ("Aceita", "Em andamento"):
-            if col2.button("Libertar pedido", key=f"libertar_{pedido['id']}"):
-                pedido["status"] = "Disponível"
-                pedido["motorista"] = ""
-                st.rerun()
+        with col2:
+            st.markdown("**Ir para o pet shop**")
+            st.link_button("Abrir no Maps", link_maps(c["pet_shop"]), use_container_width=True)
+            st.link_button("Abrir no Waze", link_waze(c["pet_shop"]), use_container_width=True)
